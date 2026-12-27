@@ -53,6 +53,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid 
 .report{display:none;margin-top:14px}.report.show{display:block}
 .findings li{margin:6px 0}.bad{color:var(--red)}.warn{color:var(--amber)}.oktext{color:var(--green)}
 @media(max-width:900px){.layout,.start-grid{grid-template-columns:1fr}.side{position:static}.col-6,.col-4{grid-column:span 12}}
+.review-panel{margin-bottom:14px}.review-panel h2{font-size:18px;margin:0 0 8px}.review-panel p{margin:5px 0 10px}.review-panel .muted{color:var(--muted);font-size:12px}.review-panel [hidden]{display:none!important}.review-panel input[type=file]{max-width:100%}.review-panel details{margin:8px 0}.review-panel pre{white-space:pre-wrap;overflow-wrap:anywhere}.review-panel .error{color:var(--red)}#form [disabled]{opacity:1;background:#f3f5f8;color:#344054;cursor:not-allowed}.review-panel .actions button:disabled{opacity:.55;cursor:not-allowed} 
 </style>
 <script src="/la-paywall.js"></script>
 </head>
@@ -80,6 +81,15 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid 
     </div>
   </section>
 
+  <section class="card review-panel" id="localReviewPanel">
+    <h2>Local author / reviewer handoff</h2>
+    <p class="muted">Business author completes the facts and submits an immutable snapshot. Reviewer imports that file, reads the business fields, records independent advice and a decision, then returns the reviewed file. Declared author and reviewer names must differ (case-insensitive); this does not verify their identity. No account, upload or server transmission. SHA-256 detects changes but is not a verified identity, access control, or electronic signature. Keep files securely and exchange them through your approved internal channel. The controller remains responsible for GDPR compliance; reviewer approval is not supervisory authority clearance.</p>
+    <p><strong id="reviewRole">Business author · Draft</strong> <span id="reviewRevision"></span></p>
+    <div class="actions"><label for="reviewImport">Import handoff JSON (max 2 MB)<input id="reviewImport" type="file" accept=".json,application/json"></label><button type="button" id="reviewDownload" class="btn alt" hidden>Download current handoff JSON</button><button type="button" id="reviewReset" class="btn alt" hidden>Start a new unrelated draft</button></div>
+    <div id="authorPanel"><label for="reviewAuthor">Declared business author name</label><input id="reviewAuthor" maxlength="200" autocomplete="name"><div class="actions"><button class="btn green" type="button" id="reviewSubmit">Submit snapshot &amp; download handoff JSON</button></div></div>
+    <div id="reviewerPanel" hidden><div class="row"><div class="col-6"><label for="reviewerName">Declared reviewer name (must differ from business author)</label><input id="reviewerName" maxlength="200"></div><div class="col-6"><label for="reviewerDecision">Reviewer decision</label><select id="reviewerDecision"><option value="returned">Return for changes</option><option value="approved_with_conditions">Approve with conditions</option><option value="approved">Approve</option></select></div><div class="col-12"><label for="reviewerOpinion">Review advice / DPO opinion</label><textarea id="reviewerOpinion"></textarea></div><div class="col-12"><label for="reviewerActions">Required changes / conditions, owners and deadlines (required for return or conditional approval)</label><textarea id="reviewerActions"></textarea></div></div><div class="actions"><button class="btn green" id="recordReview" type="button">Record decision &amp; download reviewed handoff JSON</button></div></div>
+    <p id="reviewNotice" role="status" aria-live="polite"></p><div id="reviewHistory"></div>
+  </section>
   <section class="layout" id="workspace">
     <div>
       <div class="card">
@@ -119,6 +129,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid 
 </main>
 
 <script src="identifiability-scope.js"></script>
+<script src="local-review.js"></script>
 <script>
 const steps=["Screening","Facts","Lawful basis","Data map","Necessity","Safeguards","Risks","Decision"];
 let step=0;
@@ -138,6 +149,8 @@ const state={
   ],
   decision:{outcome:"Proceed with conditions",dpo_opinion:"",actions:"",signed_by:"",signed_at:""}
 };
+const cleanDraft=JSON.parse(JSON.stringify(state));
+let handoff=null, localMode="author", workflowBusy=false;
 const help=[
   ["Is a DPIA likely required?","A full DPIA is normally needed when processing is likely to create high risk for people.","Which Art. 35 or EDPB triggers apply","Processing description, product brief, security design","Two or more EDPB criteria, special data at scale, systematic monitoring","EDPB DPIA trigger criteria and GDPR Art. 35(3)."],
   ["Who owns the processing?","A DPIA needs accountability: owner, DPO/reviewer, project scope, systems, and lifecycle stage.","Business owner, DPO, systems, prior DPIA reference","Project brief, architecture note, prior record","No owner, vague project description, unknown systems","EDPB context, controller, scope and responsibility sections."],
@@ -164,14 +177,14 @@ function renderSteps(){ $("steps").innerHTML=steps.map((s,i)=>`<button class="${
 function render(){
   renderSteps(); updateHelp(); let html="";
   if(step===0)html=`<h2>DPIA trigger screen</h2><section id="scopeFields" style="padding:12px;border:1px solid #dbe3ef;border-radius:8px;margin-bottom:12px"><h3>Step 0: Personal-data scope / 先判断可识别性</h3><p>${esc(LegalAIPayScope.guidance)}</p><p><small>${esc(LegalAIPayScope.source)} <a href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A62023CJ0413" target="_blank" rel="noopener">Judgment</a> · <a href="https://www.edpb.europa.eu/documents/guidelines/guidelines-022026-on-anonymisation_en" target="_blank" rel="noopener">EDPB v1</a></small></p><div class="row"><div class="col-12"><label>Data identifiability conclusion</label><select data-path="scope.status">${Object.entries(LegalAIPayScope.labels).map(([k,l])=>`<option value="${k}" ${state.scope.status===k?"selected":""}>${esc(l)}</option>`).join("")}</select></div><div class="col-12"><small>unknown = not assessed; personal = identifiable or mixed; recipient = recipient-specific limitations; nonpersonal = candidate for stated operation only.</small></div><div class="col-12">${field("scope.operation","Dataset, operation, actor and affected recipients","textarea")}</div><div class="col-12">${field("scope.means","Evidence: reasonable means, access/key holders, matching, costs/time and realistic downstream ability","textarea")}</div><div class="col-12">${field("scope.retention","Retention, foreseeable technology and reassessment triggers","textarea")}</div></div><div class="checks">${check("scope.allParties","Assessed reasonable means of relevant actors and likely downstream recipients")}${check("scope.noUpstream","The entire defined operation is non-identifiable, not merely the output; no identifiable source/mixed data within it")}</div></section><p>Tick every indicator that applies. Two or more EDPB indicators usually means a full DPIA is expected.</p><div class="checks">${check("screen.large_scale","Large-scale processing")}${check("screen.special_data","Special category, criminal offence, children, employee, or other sensitive data")}${check("screen.systematic_monitoring","Systematic monitoring, tracking, location, profiling, or surveillance")}${check("screen.automated_decision","Automated decision-making or significant profiling")}${check("screen.vulnerable_people","Vulnerable people, imbalance of power, children, employees, patients, or applicants")}${check("screen.innovative","New technology or novel use of AI, biometrics, analytics, or matching")}${check("screen.transfer","International transfer or remote access outside the EEA")}${check("screen.matching","Data matching, combining datasets, or enrichment")}${check("screen.prevents_right","Processing may prevent a person from exercising a right or using a service")}</div><div id="screenVerdict" style="margin-top:16px"></div>`;
-  if(step===1)html=`<h2>Processing facts</h2><div class="row"><div class="col-4">${field("meta.ref_no","Reference no.")}</div><div class="col-4">${field("meta.owner","Business owner")}</div><div class="col-4">${field("meta.dpo","DPO / reviewer")}</div><div class="col-6">${field("facts.project","Project / processing name")}</div><div class="col-6">${field("facts.stage","Lifecycle stage","select",["Design","Pilot","Live","Material change","Retrospective review"])}</div><div class="col-12">${field("facts.description","Plain-language description","textarea")}</div><div class="col-6">${field("facts.systems","Systems and vendors","textarea")}</div><div class="col-6">${field("facts.prior_ref","Prior DPIA / related record")}</div></div>`;
+  if(step===1)html=`<h2>Processing facts</h2><div class="row"><div class="col-4">${field("meta.ref_no","Reference no.")}</div><div class="col-4">${field("meta.owner","Business owner")}</div><div class="col-4">${field("meta.dpo","Proposed DPO / reviewer contact")}</div><div class="col-6">${field("facts.project","Project / processing name")}</div><div class="col-6">${field("facts.stage","Lifecycle stage","select",["Design","Pilot","Live","Material change","Retrospective review"])}</div><div class="col-12">${field("facts.description","Plain-language description","textarea")}</div><div class="col-6">${field("facts.systems","Systems and vendors","textarea")}</div><div class="col-6">${field("facts.prior_ref","Prior DPIA / related record")}</div></div>`;
   if(step===2)html=`<h2>Purpose and lawful basis</h2><div class="row"><div class="col-12">${field("lawful.purpose","Specific purpose","textarea")}</div><div class="col-4">${field("lawful.legal_basis","Art. 6 lawful basis","select",["contract","legal obligation","legitimate interests","consent","vital interests","public task"])}</div><div class="col-4">${field("lawful.special_basis","Art. 9 basis, if needed","select",["none","explicit consent","employment/social security","vital interests","not-for-profit body","manifestly public","legal claims","substantial public interest","health/social care","public health","archiving/research/statistics"])}</div><div class="col-4">${field("lawful.retention","Retention rule")}</div><div class="col-12">${field("lawful.notice","Privacy notice / transparency path","textarea")}</div></div>`;
   if(step===3)html=`<h2>Data map</h2><div class="row"><div class="col-6">${field("flow.data","Categories of personal data","textarea")}</div><div class="col-6">${field("flow.subjects","People affected","textarea")}</div><div class="col-4">${field("flow.source","Data source","textarea")}</div><div class="col-4">${field("flow.recipients","Recipients","textarea")}</div><div class="col-4">${field("flow.vendors","Vendors / processors","textarea")}</div><div class="col-6 checks">${check("flow.cross_border","Cross-border transfer or remote access outside the EEA")}</div><div class="col-6">${field("flow.transfer_mechanism","Transfer mechanism","select",["none","adequacy","SCCs + TIA","BCRs","derogation","unknown"])}</div></div>`;
   if(step===4)html=`<h2>Necessity and proportionality</h2><div class="checks">${check("necessity.specific","Purpose is specific and limited")}${check("necessity.minimised","Only necessary data is collected")}${check("necessity.less_intrusive","Less intrusive alternatives were considered")}${check("necessity.accuracy","Accuracy and update process exists")}${check("necessity.storage","Retention and deletion are defined")}</div>${field("necessity.justification","Why this processing is necessary and proportionate","textarea")}`;
   if(step===5)html=`<h2>Safeguards and rights</h2><div class="checks">${check("safeguards.access","Access control and least privilege")}${check("safeguards.encryption","Encryption or equivalent protection")}${check("safeguards.logging","Audit logging / monitoring")}${check("safeguards.rights","Rights request path exists")}${check("safeguards.dpo_consulted","DPO consulted")}${check("safeguards.subject_consulted","Data subjects or representatives consulted, where appropriate")}</div>${field("safeguards.details","Safeguards, consultation notes, and gaps","textarea")}`;
   if(step===6)html=`<h2>People-risk register</h2><table><thead><tr><th>Harm to people</th><th>L</th><th>S</th><th>Controls / mitigations</th><th></th></tr></thead><tbody>${state.risks.map((r,i)=>`<tr><td><textarea data-risk="${i}" data-key="harm">${esc(r.harm)}</textarea></td><td><select data-risk="${i}" data-key="likelihood">${[1,2,3,4,5].map(n=>`<option ${+r.likelihood===n?"selected":""}>${n}</option>`).join("")}</select></td><td><select data-risk="${i}" data-key="severity">${[1,2,3,4,5].map(n=>`<option ${+r.severity===n?"selected":""}>${n}</option>`).join("")}</select></td><td><textarea data-risk="${i}" data-key="controls">${esc(r.controls)}</textarea></td><td><button class="btn alt" data-remove-risk="${i}">Remove</button></td></tr>`).join("")}</tbody></table><p><button class="btn alt" id="addRisk">Add risk</button></p>`;
-  if(step===7)html=`<h2>DPO advice and decision</h2><div class="row"><div class="col-6">${field("decision.outcome","Decision","select",["Proceed","Proceed with conditions","Redesign","Consult supervisory authority","Stop"])}</div><div class="col-6">${field("meta.status","Status","select",["Draft","In review","Approved","Approved with conditions","Rejected"])}</div><div class="col-12">${field("decision.dpo_opinion","DPO opinion","textarea")}</div><div class="col-12">${field("decision.actions","Required actions, owners, and deadlines","textarea")}</div><div class="col-6">${field("decision.signed_by","Signed off by")}</div><div class="col-6">${field("decision.signed_at","Signed off date")}</div></div>`;
-  $("form").innerHTML=html; bindInputs(); renderCheckpoint();screenVerdict();
+  if(step===7)html=`<h2>Business proposal for reviewer</h2><p>Business author records the proposed processing decision and actions here. Reviewer advice, conditions and decision are recorded only in the local review panel above, separately from the submitted facts.</p><div class="row"><div class="col-6">${field("decision.outcome","Proposed outcome","select",["Proceed","Proceed with conditions","Redesign","Consult supervisory authority","Stop"])}</div><div class="col-12">${field("decision.actions","Proposed actions, owners and deadlines","textarea")}</div></div>`;
+  $("form").innerHTML=html; bindInputs(); renderCheckpoint();screenVerdict();applyLocalLock();
 }
 function bindInputs(){
   document.querySelectorAll("[data-path]").forEach(el=>el.oninput=el.onchange=()=>{set(el.dataset.path,el.type==="checkbox"?el.checked:el.value);renderCheckpoint();screenVerdict()});
@@ -179,7 +192,7 @@ function bindInputs(){
   document.querySelectorAll("[data-remove-risk]").forEach(b=>b.onclick=()=>{state.risks.splice(+b.dataset.removeRisk,1);render()});
   if($("addRisk"))$("addRisk").onclick=()=>{state.risks.push({harm:"",likelihood:2,severity:3,controls:""});render()};
 }
-function collect(){document.querySelectorAll("[data-path]").forEach(el=>set(el.dataset.path,el.type==="checkbox"?el.checked:el.value))}
+function collect(){if(localMode!=="author")return;document.querySelectorAll("[data-path]").forEach(el=>set(el.dataset.path,el.type==="checkbox"?el.checked:el.value))}
 function renderList(id,items){var arr=Array.isArray(items)?items:(items==null||items===""?[]:String(items).split(/[;,、，]/));arr=arr.map(function(x){return String(x).trim()}).filter(Boolean);$(id).innerHTML=arr.map(function(x){return "<li>"+esc(x)+"</li>"}).join("")}
 function updateHelp(){const h=help[step];$("helpTitle").textContent=h[0];$("helpWhy").textContent=h[1];renderList("helpExamples",h[2]);renderList("helpEvidence",h[3]);renderList("helpFlags",h[4]);$("helpEdpb").textContent=h[5]}
 function missingForStep(){
@@ -192,7 +205,7 @@ function missingForStep(){
   if(step===4){["specific","minimised","less_intrusive","accuracy","storage"].forEach(k=>{if(!state.necessity[k])m.push(k.replace("_"," "))});if(!state.necessity.justification)m.push("Necessity justification")}
   if(step===5){["access","rights","dpo_consulted"].forEach(k=>{if(!state.safeguards[k])m.push(k.replace("_"," "))});if(!state.safeguards.details)m.push("Safeguard details")}
   if(step===6){state.risks.forEach((r,i)=>{if(!r.harm)m.push(`Risk ${i+1} harm`);if((+r.likelihood)*(+r.severity)>=9&&!r.controls)m.push(`Risk ${i+1} controls`)})}
-  if(step===7){if(!state.decision.dpo_opinion)m.push("DPO opinion");if(!state.decision.actions)m.push("Actions / conditions");if(!state.decision.signed_by)m.push("Sign-off")}
+  if(step===7){if(!state.decision.actions)m.push("Proposed actions / conditions");if(localMode==="author")m.push("Submit snapshot for independent review")}
   return m;
 }
 function screenVerdict(){var el=document.getElementById("screenVerdict"); if(!el||step!==0)return;var n=triggerCount();var scope=LegalAIPayScope.review(state.scope,n>0||state.flow.cross_border);var level,title,msg;if(scope.level==="candidate"){level="warn";title="Candidate non-personal scope — DPO review";msg=scope.message;}else if(scope.level==="review"&&n<2){level="warn";title="Personal-data scope requires review";msg=scope.message;}else if(n>=2){level="bad";title="Full DPIA required 需要完整 DPIA";msg=n+" EDPB / Art.35 trigger indicators selected. A full DPIA is expected before this processing goes live. "+n+" 项触发指标，上线前需完成完整 DPIA。";}else if(n===1){level="warn";title="Borderline 临界";msg="One trigger indicator selected. Record your rationale for doing (or not doing) a full DPIA, then continue. 勾选 1 项，请记录是否开展 DPIA 的理由后继续。";}else{level="ok";title="No DPIA likely required 可能无需 DPIA";msg="No trigger selected. Keep a short screening note explaining why a full DPIA is not required. 未勾选任何项，请保留一份不需 DPIA 的筛查说明。";}msg+=" Scope: "+scope.message;var c=level==="bad"?"#e53e3e":level==="warn"?"#d69e2e":"#38a169";var bg=level==="bad"?"#fff5f5":level==="warn"?"#fffaf0":"#f0fff4";var label=n>=2?"Continue to full DPIA 进入完整 DPIA →":"Continue anyway 仍然继续 →";el.innerHTML="<div style=\"border:1px solid "+c+";border-left:4px solid "+c+";background:"+bg+";border-radius:10px;padding:14px 16px\"><div style=\"font-weight:700;color:"+c+";font-size:15px;margin-bottom:4px\">Verdict: "+esc(title)+"</div><div style=\"font-size:13px;color:#2d3748;margin-bottom:12px\">"+esc(msg)+"</div><button class=\"btn green\" id=\"continueDpia\" style=\"font-weight:600\">"+esc(label)+"</button></div>";var b=document.getElementById("continueDpia"); if(b)b.onclick=function(){collect();step=1;render();document.getElementById("workspace").scrollIntoView({behavior:"smooth"});};}
@@ -211,23 +224,98 @@ function assess(){
   let max=0; state.risks.forEach(r=>{const score=(+r.likelihood||1)*(+r.severity||1); max=Math.max(max,score); if(score>=9&&!r.controls){findings.push(["bad",`High people-risk without controls: ${r.harm||"unnamed risk"}.`]);actions.push("Add mitigation owner, deadline, and residual risk decision.")}});
   const residual=max>=15?"Severe":max>=9?"High":max>=4?"Medium":"Low";
   if(["Severe","High"].includes(residual)&&state.decision.outcome==="Proceed"){findings.push(["bad",`${residual} residual risk but decision is Proceed.`]);actions.push("Use conditions, redesign, stop, or supervisory authority consultation.")}
-  if(!state.decision.dpo_opinion)actions.push("Record DPO opinion before final approval.");
+  if(localMode==="author"||!handoff||!handoff.revisions.at(-1).review)actions.push("Record independent reviewer / DPO advice before final approval.");
   $("report").classList.add("show");
-  $("summary").innerHTML=`<p>Trigger count: <b>${triggers}</b> · Highest residual people-risk: <span class="pill ${residual==="High"||residual==="Severe"?"bad":residual==="Medium"?"warn":"ok"}">${residual}</span> · Decision: <b>${esc(state.decision.outcome)}</b></p>`;
+  $("summary").innerHTML=`<p>Trigger count: <b>${triggers}</b> · Highest residual people-risk: <span class="pill ${residual==="High"||residual==="Severe"?"bad":residual==="Medium"?"warn":"ok"}">${residual}</span> · Proposed outcome: <b>${esc(state.decision.outcome)}</b></p>`;
   $("findings").innerHTML=findings.map(f=>`<li class="${f[0]}">${esc(f[1])}</li>`).join("");
   $("actions").innerHTML=(actions.length?actions:["No additional action generated."]).map(a=>`<li>${esc(a)}</li>`).join("");
   state.assessment={triggers,residual,identifiability:ident,findings,actions,assessed_at:new Date().toISOString()};
 }
 function registry(){try{return JSON.parse(localStorage.getItem("dpia_registry_v1")||"{}")}catch(e){return {}}}
-function save(){collect();assess(); if(!state.meta.id)state.meta.id="dpia_"+Date.now().toString(36); state.meta.saved_at=new Date().toISOString(); const reg=registry(); reg[state.meta.id]=JSON.parse(JSON.stringify(state)); localStorage.setItem("dpia_registry_v1",JSON.stringify(reg)); alert("Saved to dashboard: "+state.meta.id)}
-function reportHtml(){assess(); const rows=[["Ref",state.meta.ref_no],["Project",state.facts.project],["Owner",state.meta.owner],["DPO",state.meta.dpo],["Purpose",state.lawful.purpose],["Legal basis",state.lawful.legal_basis],["Data",state.flow.data],["Identifiability scope",LegalAIPayScope.labels[state.scope.status]],["Scope evidence: operation",state.scope.operation],["Scope evidence: reasonable means",state.scope.means],["Scope evidence: retention and reassessment",state.scope.retention],["Relevant and downstream actors assessed",state.scope.allParties?"Yes":"No"],["No identifiable source in operation",state.scope.noUpstream?"Yes":"No"],["Scope review",state.assessment.identifiability.message],["Scope legal sources",LegalAIPayScope.source],["People affected",state.flow.subjects],["Recipients",state.flow.recipients],["Decision",state.decision.outcome],["DPO opinion",state.decision.dpo_opinion],["Actions",state.decision.actions]].map(r=>`<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join(""); return `<!doctype html><meta charset="utf-8"><title>DPIA ${esc(state.meta.ref_no||"record")}</title><style>body{font:14px/1.5 system-ui;margin:24px;color:#172033}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:8px;text-align:left;vertical-align:top}th{width:180px;background:#f7fafc}</style><h1>Data Protection Impact Assessment</h1><table>${rows}</table><h2>Risks</h2><ul>${state.risks.map(r=>`<li>${esc(r.harm)} - L${r.likelihood}/S${r.severity}: ${esc(r.controls)}</li>`).join("")}</ul><h2>Assessment</h2>${$("summary").innerHTML}${$("findings").outerHTML}${$("actions").outerHTML}<p><small>Generated by LegalAIPay GDPR Kit. Not legal advice.</small></p>`}
+function save(){if(localMode!=="author"||handoff)return;collect();assess(); if(!state.meta.id)state.meta.id="dpia_"+Date.now().toString(36); state.meta.saved_at=new Date().toISOString(); const reg=registry(); reg[state.meta.id]=JSON.parse(JSON.stringify(state)); localStorage.setItem("dpia_registry_v1",JSON.stringify(reg)); alert("Saved to dashboard: "+state.meta.id)}
+function reportHtml(){assess(); const rows=[["Ref",state.meta.ref_no],["Project",state.facts.project],["Owner",state.meta.owner],["DPO",state.meta.dpo],["Purpose",state.lawful.purpose],["Legal basis",state.lawful.legal_basis],["Data",state.flow.data],["Identifiability scope",LegalAIPayScope.labels[state.scope.status]],["Scope evidence: operation",state.scope.operation],["Scope evidence: reasonable means",state.scope.means],["Scope evidence: retention and reassessment",state.scope.retention],["Relevant and downstream actors assessed",state.scope.allParties?"Yes":"No"],["No identifiable source in operation",state.scope.noUpstream?"Yes":"No"],["Scope review",state.assessment.identifiability.message],["Scope legal sources",LegalAIPayScope.source],["People affected",state.flow.subjects],["Recipients",state.flow.recipients],["Proposed outcome",state.decision.outcome],["Business proposed actions",state.decision.actions],...reportReviewRows()].map(r=>`<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join(""); return `<!doctype html><meta charset="utf-8"><title>DPIA ${esc(state.meta.ref_no||"record")}</title><style>body{font:14px/1.5 system-ui;margin:24px;color:#172033}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:8px;text-align:left;vertical-align:top}th{width:180px;background:#f7fafc}</style><h1>Data Protection Impact Assessment</h1><table>${rows}</table><h2>Risks</h2><ul>${state.risks.map(r=>`<li>${esc(r.harm)} - L${r.likelihood}/S${r.severity}: ${esc(r.controls)}</li>`).join("")}</ul><h2>Assessment</h2>${$("summary").innerHTML}${$("findings").outerHTML}${$("actions").outerHTML}<p><small>Generated by LegalAIPay GDPR Kit. Not legal advice.</small></p>`}
 function download(name,data,type){const blob=new Blob([data],{type});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},300)}
 function loadFromUrl(){const id=new URLSearchParams(location.search).get("id"); if(!id)return; const item=registry()[id]; if(item)Object.assign(state,item)}
 $("prev").onclick=()=>{collect();step=Math.max(0,step-1);render()};
 $("next").onclick=()=>{collect();step=Math.min(steps.length-1,step+1);render()};
-$("assess").onclick=assess;$("save").onclick=save;$("exportHtml").onclick=()=>download("dpia_"+(state.meta.ref_no||"record")+".html",reportHtml(),"text/html");$("exportJson").onclick=()=>{collect();download("dpia_"+(state.meta.ref_no||"record")+".json",JSON.stringify(state,null,2),"application/json")};$("print").onclick=()=>window.print();
+$("assess").onclick=assess;$("save").onclick=save;$("exportHtml").onclick=()=>download("dpia_"+(state.meta.ref_no||"record")+".html",reportHtml(),"text/html");$("exportJson").onclick=()=>{collect();download("dpia_"+(state.meta.ref_no||"record")+".json",JSON.stringify({...state,...(handoff?{local_review_package:handoff}:{})},null,2),"application/json")};$("print").onclick=()=>window.print();
 $("startScreen").onclick=()=>{step=0;render();$("workspace").scrollIntoView({behavior:"smooth"})};$("startFull").onclick=()=>{step=1;render();$("workspace").scrollIntoView({behavior:"smooth"})};
-loadFromUrl(); state.scope=LegalAIPayScope.normalise(state.scope); if(new URLSearchParams(location.search).get("mode")==="trigger")step=0; render();
+
+function latest(){return handoff&&handoff.revisions[handoff.revisions.length-1]}
+function statusLabel(v){return ({returned:"Return for changes",approved:"Approve",approved_with_conditions:"Approve with conditions",submitted:"Submitted"})[v]||v}
+function applyLocalLock(){
+ const locked=localMode!=="author";
+ document.querySelectorAll("#form [data-path],#form [data-risk],#form [data-remove-risk],#form #addRisk").forEach(el=>{el.disabled=locked});
+ $("save").disabled=locked||!!handoff;$("save").title=handoff?"Handoff history is kept in the JSON file. Submit the next revision rather than saving an unrelated dashboard record.":"";
+}
+function notice(s,error=false){$("reviewNotice").textContent=s;$("reviewNotice").classList.toggle("error",error)}
+function reportReviewRows(){
+ if(!handoff)return [["Review status","Draft — no validated local review package"]];
+ const r=latest(),v=r.review;
+ if(localMode==="author")return [["Review status","Draft revision "+(r.revision+1)+" — previous decision: "+statusLabel(handoff.status)],["Previous submission digest",r.digest]];
+ return [["Review status",statusLabel(handoff.status)],["Revision",String(r.revision)],["Declared author",r.author],["Submitted (local clock)",r.submittedAt],["Submission SHA-256",r.digest],["Declared reviewer",v?v.reviewer:"Not reviewed"],["Reviewer advice",v?v.opinion:""],["Reviewer actions / conditions",v?v.actions:""],["Review timestamp (local clock)",v?v.reviewedAt:""],["Review SHA-256",v?v.digest:""],["Review limitation","Local declared identities, not verified or signed."]];
+}
+function renderReview(){
+ const r=latest(),v=r&&r.review;
+ $("reviewRole").textContent=localMode==="author"?"Business author · Draft":localMode==="reviewer"?"Reviewer · Submitted snapshot (read-only)":handoff&&handoff.status==="submitted"?"Submitted · waiting for reviewer (read-only)":"Closed reviewed package (read-only)";
+ $("reviewRevision").textContent=r?(localMode==="author"?"Next revision "+(r.revision+1):"Revision "+r.revision+" · "+statusLabel(handoff.status)):"Revision 1";
+ $("authorPanel").hidden=localMode!=="author";
+ $("reviewerPanel").hidden=localMode!=="reviewer";
+ $("reviewDownload").hidden=!handoff;
+ $("reviewReset").hidden=!handoff;
+ $("reviewHistory").replaceChildren();
+ if(handoff){for(const rev of handoff.revisions){
+  const d=document.createElement("details"),s=document.createElement("summary"),pre=document.createElement("pre");
+  s.textContent="Revision "+rev.revision+" · "+(rev.review?statusLabel(rev.review.decision):"Submitted");
+  pre.textContent="Declared author: "+rev.author+"\nSubmitted: "+rev.submittedAt+"\nSubmission SHA-256: "+rev.digest+(rev.review?"\nDeclared reviewer: "+rev.review.reviewer+"\nReviewed: "+rev.review.reviewedAt+"\nAdvice: "+rev.review.opinion+"\nActions: "+rev.review.actions+"\nReview SHA-256: "+rev.review.digest:"")+"\nSnapshot project: "+rev.snapshot.facts.project+"\nSnapshot business description: "+rev.snapshot.facts.description;
+  const details=document.createElement("details"),title=document.createElement("summary"),raw=document.createElement("pre");title.textContent="Full submitted business snapshot (read-only)";raw.textContent=JSON.stringify(rev.snapshot,null,2);details.append(title,raw);d.append(s,pre,details);$("reviewHistory").append(d);
+ }}
+ ["reviewSubmit","recordReview","reviewImport","reviewDownload","reviewReset"].forEach(id=>$(id).disabled=workflowBusy);
+ applyLocalLock();
+}
+function restoreSnapshot(s){for(const k of Object.keys(state))delete state[k];Object.assign(state,JSON.parse(JSON.stringify(s)));step=0;$("report").classList.remove("show");render()}
+function exportHandoff(){if(handoff)download("dpia-local-review-"+handoff.id+"-r"+latest().revision+"-"+handoff.status+".json",JSON.stringify(handoff,null,2),"application/json")}
+function changeMode(p,forImport=false){
+ handoff=p;const r=latest();
+ if(p.status==="submitted"){localMode="reviewer"}
+ else if(p.status==="returned"&&forImport){localMode="author"}
+ else localMode="closed";
+ restoreSnapshot(r.snapshot);
+ if(localMode==="author"){
+  state.meta.status="Draft";state.meta.id=null;state.meta.saved_at=null;
+  $("reviewAuthor").value=r.author;render();
+ }
+ $("reviewerName").value="";$("reviewerOpinion").value="";$("reviewerActions").value="";$("reviewerDecision").value="returned";
+ renderReview();
+}
+async function runWorkflow(fn){if(workflowBusy)return;workflowBusy=true;renderReview();try{await fn()}catch(e){notice(e.message||"Unable to process handoff",true)}finally{workflowBusy=false;renderReview()}}
+$("reviewSubmit").onclick=()=>runWorkflow(async()=>{
+ if(localMode!=="author")return;
+ collect();const author=$("reviewAuthor").value.trim();if(!author)throw Error("Enter the declared business author name.");
+ const work=JSON.parse(JSON.stringify(state));
+ // Snapshot records actual business evidence and proposal, not legacy editable approval fields.
+ const legacy={dpo_opinion:work.decision.dpo_opinion,signed_by:work.decision.signed_by,signed_at:work.decision.signed_at};work.meta.status="In review";work.decision.dpo_opinion="";work.decision.signed_by="";work.decision.signed_at="";
+ assess();work.assessment=JSON.parse(JSON.stringify(state.assessment));if(Object.values(legacy).some(Boolean))work.assessment.legacy_unverified_review=legacy;
+ const p=await LegalAIPayLocalReview.submit(handoff,work,author);
+ changeMode(p);localMode="closed";renderReview();notice("Snapshot submitted and locked. Send the downloaded JSON to your reviewer. The reviewer must import the submitted package.");exportHandoff();
+});
+$("reviewImport").onchange=()=>{const f=$("reviewImport").files[0];$("reviewImport").value="";if(!f)return;runWorkflow(async()=>{
+ if(f.size>LegalAIPayLocalReview.MAX)throw Error("Handoff package exceeds 2 MB");
+ let raw;try{raw=JSON.parse(await f.text())}catch(e){throw Error("Invalid JSON file")}
+ const p=await LegalAIPayLocalReview.validate(raw);
+ if(handoff&&p.id===handoff.id){if(p.revisions.length<handoff.revisions.length)throw Error("Older revision cannot replace the currently loaded package");for(let i=0;i<handoff.revisions.length;i++){const a=handoff.revisions[i],b=p.revisions[i];if(a.digest!==b.digest||(a.review&&(!b.review||a.review.digest!==b.review.digest)))throw Error("Conflicting or older version cannot replace the currently loaded package");}}
+ changeMode(p,true);
+ notice(p.status==="returned"?"Returned package imported; revise the editable business fields. Prior review stays in the history. Submit the next snapshot to preserve the chain; dashboard save is unavailable for a handoff draft.":p.status==="submitted"?"Submitted snapshot imported; business fields are read-only. Record your independent advice and decision.":"Reviewed package imported; business fields and recorded review are read-only.");
+})};
+$("recordReview").onclick=()=>runWorkflow(async()=>{
+ if(localMode!=="reviewer")return;
+ const p=await LegalAIPayLocalReview.review(handoff,{reviewer:$("reviewerName").value,decision:$("reviewerDecision").value,opinion:$("reviewerOpinion").value,actions:$("reviewerActions").value});
+ changeMode(p);notice("Review recorded and locked; download complete. Return the file to the business author through your internal channel.");exportHandoff();
+});
+$("reviewDownload").onclick=exportHandoff;
+$("reviewReset").onclick=()=>{if(workflowBusy||!confirm("Start a separate draft? Download any current package first; this does not modify files already downloaded."))return;handoff=null;localMode="author";restoreSnapshot(cleanDraft);$("reviewAuthor").value="";renderReview();notice("New draft started.")};
+
+loadFromUrl(); state.scope=LegalAIPayScope.normalise(state.scope); if(new URLSearchParams(location.search).get("mode")==="trigger")step=0; render();renderReview();
 </script>
 </body>
 </html>
