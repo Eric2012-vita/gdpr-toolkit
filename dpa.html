@@ -144,7 +144,7 @@ function cb(id,checked,label){return `<label><input type="checkbox" id="${id}" $
 function renderSteps(){
   const s=t().steps;
   $("steps").innerHTML=s.map((label,i)=>`<button data-step="${i+1}" class="${STEP===i+1?'active':''}">${i+1}. ${esc(label)}</button>`).join("");
-  [...$("steps").querySelectorAll("button")].forEach(b=>b.onclick=()=>go(parseInt(b.dataset.step,10)));
+  [...$("steps").querySelectorAll("button")].forEach(b=>b.onclick=()=>{collect();go(parseInt(b.dataset.step,10))});
 }
 function go(n){
   STEP=Math.max(1,Math.min(6,n));
@@ -330,7 +330,7 @@ function assess(){
 
   const bad=f.filter(x=>x.level==="bad").length;
   const warn=f.filter(x=>x.level==="warn").length;
-  const band=bad>=3?"High":(bad>0?"Medium-High":(warn>=3?"Medium":(warn>0?"Low-Medium":"Low")));
+  const band=scope.level==="candidate"?"Scope review pending (Art. 28 conditional)":bad>=3?"High":(bad>0?"Medium-High":(warn>=3?"Medium":(warn>0?"Low-Medium":"Low")));
   $("resultCard").style.display="block";
   $("resultSummary").innerHTML=`<div class="kv">
     <div>Compliance band</div><div><span class="pill ${bad>0?'bad':(warn>0?'warn':'ok')}">${band}</span></div>
