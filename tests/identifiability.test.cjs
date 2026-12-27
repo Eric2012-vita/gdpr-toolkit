@@ -11,3 +11,28 @@ assert.equal(review({status:'nonpersonal',...evidence}).level,'candidate');
 assert.equal(normalise({status:'unvalidated'}).status,'unknown');
 assert.equal(normalise({allParties:'true'}).allParties,false);
 console.log('PASS 9 scope classification and evidence cases');
+
+const local=require('../local-review');
+if(!globalThis.crypto)globalThis.crypto=require('node:crypto').webcrypto;
+const snapshot={"meta":{"id":null,"ref_no":"","owner":"","dpo":"","status":"Draft","saved_at":null,"type":"dpia"},"scope":{"status":"unknown","operation":"","means":"","retention":"","allParties":false,"noUpstream":false},"screen":{"large_scale":false,"special_data":false,"systematic_monitoring":false,"automated_decision":false,"vulnerable_people":false,"innovative":false,"transfer":false,"matching":false,"prevents_right":false},"facts":{"project":"","description":"","systems":"","stage":"Design","prior_ref":""},"lawful":{"purpose":"","legal_basis":"contract","special_basis":"none","retention":"","notice":""},"flow":{"data":"","subjects":"","source":"","recipients":"","vendors":"","cross_border":false,"transfer_mechanism":"none"},"necessity":{"specific":false,"minimised":false,"less_intrusive":false,"accuracy":false,"storage":false,"justification":""},"safeguards":{"access":false,"encryption":false,"logging":false,"rights":false,"dpo_consulted":false,"subject_consulted":false,"details":""},"risks":[{"harm":"Unauthorised access or disclosure","likelihood":2,"severity":3,"controls":""},{"harm":"Unfair decision, exclusion, or loss of rights","likelihood":2,"severity":3,"controls":""},{"harm":"Data inaccuracy, over-retention, or loss of control","likelihood":2,"severity":2,"controls":""}],"decision":{"outcome":"Proceed with conditions","dpo_opinion":"","actions":"","signed_by":"","signed_at":""}};
+(async()=>{
+ const x=await local.submit(null,snapshot,'Author');
+ assert.equal(x.schema,'legalaipay.local-review.v1');
+ assert.deepEqual(await local.validate(x),x);
+ assert.equal(local.canonical({b:2,a:1}),local.canonical({a:1,b:2}));
+ await assert.rejects(local.submit(x,snapshot,'Author'),/Only a returned package/);
+ await assert.rejects(local.review(x,{reviewer:'Reviewer',decision:'approved_with_conditions',opinion:'Advice',actions:''}),/required/);
+ const y=await local.review(x,{reviewer:'Reviewer',decision:'returned',opinion:'Advice',actions:'Revise'});
+ let bad=local.clone(y);bad.revisions[0].review.opinion='Tampered';
+ await assert.rejects(local.validate(bad),/Review hash mismatch/);
+ bad=local.clone(y);bad.status='approved';await assert.rejects(local.validate(bad),/status does not match/);
+ const z=await local.submit(y,snapshot,'Author');
+ assert.deepEqual(z.revisions[0],y.revisions[0]);
+ const closed=await local.review(z,{reviewer:'Reviewer',decision:'approved_with_conditions',opinion:'Advice',actions:'Condition'});
+ assert.equal(closed.status,'approved_with_conditions');assert.deepEqual(await local.validate(closed),closed);
+ await assert.rejects(local.submit(closed,snapshot,'Author'),/Only a returned package/);
+ await assert.rejects(local.review(closed,{reviewer:'Other',decision:'approved',opinion:'Other',actions:''}),/Only a submitted revision/);
+ bad=local.clone(closed);bad.revisions[0].snapshot.facts.project='Tampered';await assert.rejects(local.validate(bad),/Submission hash mismatch/);
+ bad=local.clone(closed);bad.revisions[1].snapshot.risks[0].severity=99;await assert.rejects(local.validate(bad),/Invalid risk register/);
+ console.log('PASS local-review canonicalization, hash tamper, revision and conditional approval guards');
+})().catch(e=>{console.error(e);process.exit(1)});
