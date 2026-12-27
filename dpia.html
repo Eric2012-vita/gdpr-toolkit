@@ -257,7 +257,7 @@ function reportReviewRows(){
 }
 function renderReview(){
  const r=latest(),v=r&&r.review;
- $("reviewRole").textContent=localMode==="author"?"Business author · Draft":localMode==="reviewer"?"Reviewer · Submitted snapshot (read-only)":"Closed reviewed package (read-only)";
+ $("reviewRole").textContent=localMode==="author"?"Business author · Draft":localMode==="reviewer"?"Reviewer · Submitted snapshot (read-only)":handoff&&handoff.status==="submitted"?"Submitted · waiting for reviewer (read-only)":"Closed reviewed package (read-only)";
  $("reviewRevision").textContent=r?(localMode==="author"?"Next revision "+(r.revision+1):"Revision "+r.revision+" · "+statusLabel(handoff.status)):"Revision 1";
  $("authorPanel").hidden=localMode!=="author";
  $("reviewerPanel").hidden=localMode!=="reviewer";
