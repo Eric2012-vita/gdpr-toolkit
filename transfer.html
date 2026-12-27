@@ -159,6 +159,7 @@ const STATE = {
   destination:{country:"US",onward_transfer:false,onward_destinations:""},
   govaccess:{laws_disclosed:false,disclosed_orders_last_year:0,gag_orders:false,public_authority_request_process:false,challenge_mechanism:false,encryption_keys_held_by_importer:true},
   supp:{tech_encryption:false,tech_pseudonymisation:false,tech_split_processing:false,tech_zero_knowledge:false,contractual_transparency:false,contractual_audit:false,contractual_challenge:false,organizational_minimisation:false,organizational_training:false},
+  identifiabilityEvidence:"",
   notes:""
 };
 function $(id){return document.getElementById(id)}
@@ -178,7 +179,7 @@ function go(n){
   renderSteps();
   const body=$("stepBody");
   if(STEP===1){
-    body.innerHTML=`<h2>1. Map the transfer (Step 1 of EDPB Recommendations 01/2020)</h2><div class="row">
+    body.innerHTML=`<h2>1. Map the transfer (Step 1 of EDPB Recommendations 01/2020)</h2><p>GDPR Art. 4 and Recital 26; CJEU C-413/23 P (4 Sep 2025), §§75–87 and 100–112: assess reasonable identification means by relevant actors and realistically likely downstream recipients. Pseudonymisation alone is not anonymity. Original or mixed identifiable processing and collection-time transparency duties require separate assessment. Digital Omnibus is a proposal, not current law; EDPB Guidelines 02/2026 v1 is consultation guidance. Map the exporter, recipient and foreseeable onward recipients before deciding Chapter V scope. Do not treat the absence of identifying keys at the importer as an exemption.</p><div class="row">
       <div class="col-4"><label>Reference no.</label><input id="ref_no" value="${esc(STATE.meta.ref_no)}"/></div>
       <div class="col-4"><label>Owner</label><input id="owner" value="${esc(STATE.meta.owner)}"/></div>
       <div class="col-4"><label>Counterparty</label><input id="counterparty" value="${esc(STATE.meta.counterparty)}"/></div>
@@ -273,7 +274,7 @@ function go(n){
       ${cb("tech_split_processing",STATE.supp.tech_split_processing,"Split processing across multiple jurisdictions")}
       ${cb("tech_zero_knowledge",STATE.supp.tech_zero_knowledge,"Zero-knowledge / end-to-end encryption architecture")}
     </div>
-    <h3>Contractual</h3><div class="checks">
+    <label for="identifiabilityEvidence">Evidence of practical pseudonymisation effectiveness (if selected): no reasonably likely recipient/downstream authority can attribute data; keys and other means secured; periodically reassess.</label><textarea id="identifiabilityEvidence">${esc(STATE.identifiabilityEvidence)}</textarea><h3>Contractual</h3><div class="checks">
       ${cb("contractual_transparency",STATE.supp.contractual_transparency,"Transparency obligations: notify of access requests, transparency reports")}
       ${cb("contractual_audit",STATE.supp.contractual_audit,"Audit/inspection right + warrant canary")}
       ${cb("contractual_challenge",STATE.supp.contractual_challenge,"Obligation to challenge disproportionate requests")}
@@ -336,6 +337,7 @@ function collect(){
   }
   if(STEP===5){
     ["tech_encryption","tech_pseudonymisation","tech_split_processing","tech_zero_knowledge","contractual_transparency","contractual_audit","contractual_challenge","organizational_minimisation","organizational_training"].forEach(k=>{STATE.supp[k]=!!v(k);});
+    STATE.identifiabilityEvidence=v("identifiabilityEvidence")??STATE.identifiabilityEvidence;
     STATE.notes=v("notes")??STATE.notes;
   }
 }
@@ -392,7 +394,9 @@ function assess(){
     r.push("Require importer to challenge requests and exhaust available remedies where reasonable.");
   }
   // Supplementary measures
-  const techStrong = STATE.supp.tech_zero_knowledge || STATE.supp.tech_pseudonymisation || (!STATE.govaccess.encryption_keys_held_by_importer && STATE.supp.tech_encryption);
+  const pseudoDocumented = STATE.supp.tech_pseudonymisation && !!String(STATE.identifiabilityEvidence||"").trim();
+  if(STATE.supp.tech_pseudonymisation&&!pseudoDocumented){f.push({level:"warn",msg:"Pseudonymisation selected but practical identifiability evidence is missing."});r.push("Document recipient and onward means, access/key separation, authority access and future linkage. Pseudonymisation alone is not a Chapter V exemption.");}
+  const techStrong = STATE.supp.tech_zero_knowledge || pseudoDocumented || (!STATE.govaccess.encryption_keys_held_by_importer && STATE.supp.tech_encryption);
   if((c.risk==="high" || c.risk==="medium-high") && !techStrong){
     f.push({level:"bad",msg:"High-risk destination without strong technical supplementary measures."});
     r.push("Use zero-knowledge encryption, EU-held keys, or robust pseudonymisation before transfer.");
@@ -486,7 +490,7 @@ function buildReportHTML(){
       chk("Importer holds keys",STATE.govaccess.encryption_keys_held_by_importer)+row("Disclosed orders (12m)",STATE.govaccess.disclosed_orders_last_year)+
     "</table>"+
     "<h2>Supplementary measures</h2><table>"+
-      chk("Encryption (keys outside)",STATE.supp.tech_encryption)+chk("Pseudonymisation",STATE.supp.tech_pseudonymisation)+
+      chk("Encryption (keys outside)",STATE.supp.tech_encryption)+chk("Pseudonymisation",STATE.supp.tech_pseudonymisation)+row("Identifiability evidence",STATE.identifiabilityEvidence||"Not recorded")+row("Scope sources","GDPR Art. 4, Recital 26; CJEU C-413/23 P; EDPB 02/2026 v1 (consultation guidance)") +
       chk("Split processing",STATE.supp.tech_split_processing)+chk("Zero-knowledge",STATE.supp.tech_zero_knowledge)+
       chk("Transparency",STATE.supp.contractual_transparency)+chk("Audit / canary",STATE.supp.contractual_audit)+
       chk("Challenge obligation",STATE.supp.contractual_challenge)+chk("Minimisation",STATE.supp.organizational_minimisation)+
@@ -514,7 +518,7 @@ function exportHTML(){
 }
 function exportJSON(){
   assess();
-  const payload={meta:STATE.meta,mapping:STATE.mapping,mechanism:STATE.mechanism,destination:STATE.destination,govaccess:STATE.govaccess,supp:STATE.supp,notes:STATE.notes,assessment:STATE._assessment};
+  const payload={meta:STATE.meta,mapping:STATE.mapping,mechanism:STATE.mechanism,destination:STATE.destination,govaccess:STATE.govaccess,supp:STATE.supp,identifiabilityEvidence:STATE.identifiabilityEvidence,notes:STATE.notes,assessment:STATE._assessment};
   const fname="transfer_"+(STATE.meta.ref_no||"report").replace(/\W+/g,"_")+".json";
   download(fname,JSON.stringify(payload,null,2),"application/json");
 }
