@@ -62,7 +62,7 @@ const path=require('node:path');
   let wrong={...first,tool:'pipia'};await importPackage(wrong);await waitText('reviewNotice','Not a valid DPIA');
   await page.locator('#reviewerName').fill('Independent reviewer');await page.locator('#reviewerOpinion').fill('Add safeguards.');await page.locator('#reviewerActions').fill('Owner to document encryption.');
   const returned=await downloadPackage('#recordReview');assert.equal(returned.status,'returned');assert.equal(returned.revisions[0].digest,first.revisions[0].digest);assert.equal(returned.revisions[0].review.reviewer,'Independent reviewer');assert.deepEqual(returned.revisions[0].snapshot,first.revisions[0].snapshot);
-  await page.goto(url);await importPackage(returned);await waitText('reviewRole','Business author');assert.match(await page.locator('#reviewRevision').innerText(),/Next revision 2/);
+  await page.goto(url);await importPackage(returned);await waitText('reviewRevision','Next revision 2');assert.match(await page.locator('#reviewRole').innerText(),/Business author/);
   await page.locator('[data-step="1"]').click();assert.equal(await page.locator('[data-path="facts.description"]').isDisabled(),false);await page.locator('[data-path="facts.description"]').fill('Business facts v2');
   const second=await downloadPackage('#reviewSubmit');assert.equal(second.revisions.length,2);assert.deepEqual(second.revisions[0],returned.revisions[0]);assert.equal(second.revisions[1].snapshot.facts.description,'Business facts v2');
   await page.goto(url);await importPackage(second);await waitText('reviewRole','Reviewer');
