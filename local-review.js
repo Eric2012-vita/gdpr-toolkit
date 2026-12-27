@@ -12,6 +12,7 @@ function canonical(x){if(x===null||typeof x!=="object")return JSON.stringify(x);
 async function digest(x){if(!root.crypto||!root.crypto.subtle)fail("SHA-256 requires a secure browser context (HTTPS or localhost).");let bytes=new TextEncoder().encode(canonical(x));let result=await root.crypto.subtle.digest("SHA-256",bytes);return Array.from(new Uint8Array(result),v=>v.toString(16).padStart(2,"0")).join("")}
 const text=(x,max=200000)=>typeof x==="string"&&x.length<=max;
 const required=(x,max=200000)=>text(x,max)&&x.trim().length>0;
+const sameDeclaredName=(a,b)=>a.trim().toLowerCase()===b.trim().toLowerCase();
 const date=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)&&!isNaN(Date.parse(x));
 const sha=x=>typeof x==="string"&&/^[0-9a-f]{64}$/.test(x);
 function exact(o,keys,opt=[]){return obj(o)&&keys.every(k=>own(o,k))&&Object.keys(o).every(k=>keys.includes(k)||opt.includes(k))}
@@ -45,7 +46,7 @@ async function validate(input){
     if(prev&&(!prev.review||prev.review.decision!=="returned"||Date.parse(r.submittedAt)<Date.parse(prev.review.reviewedAt)))fail("Invalid revision sequence");
     validateSnapshot(r.snapshot);
     if(await digest(subPayload(p,r,prev))!==r.digest)fail("Submission hash mismatch: altered package");
-    if(r.review!==null){const v=r.review;if(!exact(v,["reviewer","decision","opinion","actions","reviewedAt","digest"],["details"])||!required(v.reviewer,200)||!decisions.includes(v.decision)||!required(v.opinion)||!text(v.actions)||((v.decision==="returned"||v.decision==="approved_with_conditions")&&!required(v.actions))||!date(v.reviewedAt)||Date.parse(v.reviewedAt)<Date.parse(r.submittedAt)||!sha(v.digest))fail("Invalid review record");if(await digest(reviewPayload(p,r,v))!==v.digest)fail("Review hash mismatch: altered package")}
+    if(r.review!==null){const v=r.review;if(!exact(v,["reviewer","decision","opinion","actions","reviewedAt","digest"],["details"])||!required(v.reviewer,200)||!decisions.includes(v.decision)||!required(v.opinion)||!text(v.actions)||((v.decision==="returned"||v.decision==="approved_with_conditions")&&!required(v.actions))||!date(v.reviewedAt)||Date.parse(v.reviewedAt)<Date.parse(r.submittedAt)||!sha(v.digest))fail("Invalid review record");if(sameDeclaredName(v.reviewer,r.author))fail("Declared reviewer must be different from declared business author");if(await digest(reviewPayload(p,r,v))!==v.digest)fail("Review hash mismatch: altered package")}
   }
   const last=p.revisions[p.revisions.length-1];if(p.status!==(last.review?last.review.decision:"submitted"))fail("Package status does not match review");
   return p;
@@ -63,7 +64,7 @@ async function submit(previous,snapshot,author){
 async function review(packageInput,fields){
  const p=await validate(packageInput);if(p.status!=="submitted")fail("Only a submitted revision can be reviewed");
  if(!required(fields.reviewer,200)||!decisions.includes(fields.decision)||!required(fields.opinion)||!text(fields.actions)||((fields.decision==="returned"||fields.decision==="approved_with_conditions")&&!required(fields.actions)))fail("Reviewer name, advice and applicable conditions/actions are required");
- const r=p.revisions[p.revisions.length-1],time=new Date().toISOString();if(Date.parse(time)<Date.parse(r.submittedAt))fail("Local clock is behind the submission");
+ const r=p.revisions[p.revisions.length-1],time=new Date().toISOString();if(sameDeclaredName(fields.reviewer,r.author))fail("Declared reviewer must be different from declared business author");if(Date.parse(time)<Date.parse(r.submittedAt))fail("Local clock is behind the submission");
  const v={reviewer:fields.reviewer.trim(),decision:fields.decision,opinion:fields.opinion.trim(),actions:fields.actions.trim(),reviewedAt:time,digest:""};
  if(fields.details!==undefined){checkTree(fields.details);v.details=clone(fields.details)}
  v.digest=await digest(reviewPayload(p,r,v));r.review=v;p.status=v.decision;size(p);return p;
