@@ -172,7 +172,7 @@ function countryOptions(sel){
 function renderSteps(){
   const s=t().steps;
   $("steps").innerHTML=s.map((label,i)=>`<button data-step="${i+1}" class="${STEP===i+1?'active':''}">${i+1}. ${esc(label)}</button>`).join("");
-  [...$("steps").querySelectorAll("button")].forEach(b=>b.onclick=()=>go(parseInt(b.dataset.step,10)));
+  [...$("steps").querySelectorAll("button")].forEach(b=>b.onclick=()=>{collect();go(parseInt(b.dataset.step,10))});
 }
 function go(n){
   STEP=Math.max(1,Math.min(6,n));
