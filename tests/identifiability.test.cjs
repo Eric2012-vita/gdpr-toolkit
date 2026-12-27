@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+const {review,normalise}=require('../identifiability-scope');
+const evidence={operation:'aggregate factory volume, no natural person',means:'no link or likely recipient can single out',retention:'repeat assessment on new data',allParties:true,noUpstream:true};
+assert.equal(review({}).level,'review');
+assert.equal(review({status:'personal'}).level,'personal');
+assert.equal(review({status:'recipient',...evidence}).level,'review');
+assert.equal(review({status:'nonpersonal'}).level,'review');
+assert.equal(review({status:'nonpersonal',...evidence,noUpstream:false}).level,'review');
+assert.equal(review({status:'nonpersonal',...evidence},true).level,'review');
+assert.equal(review({status:'nonpersonal',...evidence}).level,'candidate');
+assert.equal(normalise({status:'unvalidated'}).status,'unknown');
+assert.equal(normalise({allParties:'true'}).allParties,false);
+console.log('PASS 9 scope classification and evidence cases');
