@@ -41,22 +41,24 @@
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif';
     overlay.innerHTML = '<div style="background:#fff;border-radius:16px;padding:32px 28px;max-width:400px;width:90%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35)">'
       + '<div style="width:58px;height:58px;background:#eff6ff;border-radius:50%;display:grid;place-items:center;margin:0 auto 16px;font-size:26px">🔒</div>'
-      + '<h2 style="color:#0f1e3d;margin:0 0 8px;font-size:20px;font-weight:800">Export requires a credit</h2>'
-      + '<p style="color:#64748b;font-size:14px;margin:0 0 22px;line-height:1.6">Download a clean, watermark-free document for <strong>$4.99</strong><br>— or buy a bundle of 5 for <strong>$20</strong>.</p>'
+      + '<h2 style="color:#0f1e3d;margin:0 0 8px;font-size:20px;font-weight:800">Export access</h2>'
+      + '<p style="color:#64748b;font-size:14px;margin:0 0 22px;line-height:1.6">Single export <strong>$4.99</strong>; five-export bundle <strong>$20</strong>. Request order confirmation before paying; self-serve checkout is temporarily paused.</p>'
       + '<div style="display:grid;gap:10px">'
-      + '<a href="/pricing" style="display:block;background:#0f1e3d;color:#fff;padding:13px;border-radius:9px;text-decoration:none;font-size:15px;font-weight:800">Get export credit →</a>'
-      + '<button onclick="document.getElementById('la-pw-modal').style.display='none'" style="background:#edf2f7;color:#0f1e3d;border:none;padding:13px;border-radius:9px;cursor:pointer;font-size:14px;font-weight:600;width:100%">Cancel</button>'
+      + '<a href="https://www.legalaipay.com/pricing" style="display:block;background:#0f1e3d;color:#fff;padding:13px;border-radius:9px;text-decoration:none;font-size:15px;font-weight:800">View pricing / request access →</a>'
+      + '<button type="button" data-la-pw-close="1" style="background:#edf2f7;color:#0f1e3d;border:none;padding:13px;border-radius:9px;cursor:pointer;font-size:14px;font-weight:600;width:100%">Cancel</button>'
       + '</div>'
-      + '<p style="color:#94a3b8;font-size:12px;margin:14px 0 0">Have a token? <a href="/thank-you" style="color:#3182ce">Restore credits here</a></p>'
+      + '<p style="color:#94a3b8;font-size:12px;margin:14px 0 0">Already paid? <a href="https://www.legalaipay.com/thank-you" style="color:#3182ce">Payment support</a></p>'
       + '</div>';
     overlay.addEventListener('click', function(e){ if(e.target===overlay) overlay.style.display='none'; });
     document.body.appendChild(overlay);
+    var close = overlay.querySelector('[data-la-pw-close]');
+    if (close) close.addEventListener('click', function(){ overlay.style.display='none'; });
   }
 
   var WM_CLASS = 'la-wm-banner';
   var WM_HTML = '<div class="la-wm-banner" style="background:rgba(255,248,225,.97);border:1px solid #ffe082;border-radius:7px;padding:9px 14px;margin-top:10px;font-size:12px;color:#7c5a00;text-align:center">'
     + '⚠️ <strong>DRAFT</strong> — preview only. '
-    + '<a href="/pricing" style="color:#3182ce;font-weight:700">Export for $4.99</a> to download a clean, watermark-free document.'
+    + '<a href="https://www.legalaipay.com/pricing" style="color:#3182ce;font-weight:700">See export options</a> to request access.'
     + '</div>';
 
   function injectWatermark(el) {

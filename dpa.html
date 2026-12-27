@@ -105,6 +105,7 @@ hr{border:none;border-top:1px solid var(--line);margin:14px 0}
     <ul class="findings" id="redlines"></ul>
   </div>
 </main>
+<script src="identifiability-scope.js"></script>
 <script>
 /* === END PART 1 === */
 const I18N = {
@@ -117,6 +118,7 @@ let STEP = 1;
 const STATE = {
   meta:{id:null,type:"dpa",ref_no:"",owner:"",counterparty:"",status:"draft",saved_at:null},
   parties:{controller:"",processor:"",our_role:"controller"},
+  scope:{status:"unknown",operation:"",means:"",retention:"",allParties:false,noUpstream:false},
   processing:{purpose:"",duration_months:24,categories_data:"",categories_subjects:"",special_categories:false,volume:"med"},
   art28:{
     documented_instructions:false,
@@ -142,7 +144,7 @@ function cb(id,checked,label){return `<label><input type="checkbox" id="${id}" $
 function renderSteps(){
   const s=t().steps;
   $("steps").innerHTML=s.map((label,i)=>`<button data-step="${i+1}" class="${STEP===i+1?'active':''}">${i+1}. ${esc(label)}</button>`).join("");
-  [...$("steps").querySelectorAll("button")].forEach(b=>b.onclick=()=>go(parseInt(b.dataset.step,10)));
+  [...$("steps").querySelectorAll("button")].forEach(b=>b.onclick=()=>{collect();go(parseInt(b.dataset.step,10))});
 }
 function go(n){
   STEP=Math.max(1,Math.min(6,n));
@@ -163,7 +165,7 @@ function go(n){
     </div>`;
   }
   if(STEP===2){
-    body.innerHTML=`<h2>2. Processing description (Art. 28(3) header)</h2><div class="row">
+    body.innerHTML=`<h2>2. Processing description (Art. 28(3) header)</h2><section style="padding:12px;border:1px solid #dbe3ef;border-radius:8px;margin-bottom:12px"><h3>Personal data scope / 可识别性</h3><p>${esc(LegalAIPayScope.guidance)}</p><p><small>${esc(LegalAIPayScope.source)} <a href="https://www.edpb.europa.eu/documents/guidelines/guidelines-022026-on-anonymisation_en" target="_blank" rel="noopener">EDPB v1</a></small></p><label for="scopeStatus">Identifiability conclusion</label><select id="scopeStatus">${Object.entries(LegalAIPayScope.labels).map(([k,l])=>`<option value="${k}" ${STATE.scope.status===k?"selected":""}>${esc(l)}</option>`).join("")}</select><label>Dataset, actor, operation and recipients</label><textarea id="scopeOperation">${esc(STATE.scope.operation)}</textarea><label>Reasonable means, keys, access, linkage and downstream evidence</label><textarea id="scopeMeans">${esc(STATE.scope.means)}</textarea><label>Retention, technology and reassessment triggers</label><textarea id="scopeRetention">${esc(STATE.scope.retention)}</textarea>${cb("scopeParties",STATE.scope.allParties,"Relevant actors and realistically likely downstream means assessed")}${cb("scopeNoUpstream",STATE.scope.noUpstream,"No identifiable original/mixed processing in this defined operation (not merely output)")}</section><div class="row">
       <div class="col-12"><label>Subject-matter / purpose of processing</label><textarea id="purpose">${esc(STATE.processing.purpose)}</textarea></div>
       <div class="col-4"><label>Duration (months)</label><input id="duration_months" type="number" value="${STATE.processing.duration_months}"/></div>
       <div class="col-4"><label>Volume</label><select id="volume">
@@ -260,6 +262,7 @@ function collect(){
     STATE.parties.our_role=v("our_role")??STATE.parties.our_role;
   }
   if(STEP===2){
+    STATE.scope=LegalAIPayScope.normalise({status:v("scopeStatus"),operation:v("scopeOperation"),means:v("scopeMeans"),retention:v("scopeRetention"),allParties:v("scopeParties"),noUpstream:v("scopeNoUpstream")});
     STATE.processing.purpose=v("purpose")??STATE.processing.purpose;
     STATE.processing.duration_months=parseInt(v("duration_months")||"0",10);
     STATE.processing.volume=v("volume")??STATE.processing.volume;
@@ -298,6 +301,8 @@ function collect(){
 function assess(){
   collect();
   const f=[],r=[];
+  const scope=LegalAIPayScope.review(STATE.scope,STATE.processing.special_categories||STATE.transfers.cross_border);
+  if(scope.level!=="personal"){f.push({level:"warn",msg:scope.message+" The Art. 28 checks below are conditional on actual personal-data processing on behalf of a controller."});r.push("Record scope evidence, include upstream/downstream and mixed activities, prohibit unauthorized re-identification, reassess changes; do not waive Art. 28 terms without documented counsel review. "+LegalAIPayScope.source);}
   // Art. 28(3)(a-h) gap analysis
   if(!STATE.art28.documented_instructions){f.push({level:"bad",msg:"(a) Missing 'documented instructions only' clause."});r.push("Add: 'Processor shall process personal data only on documented instructions from the Controller, including with regard to transfers to a third country, unless required by Union or Member State law.'");}
   if(!STATE.art28.confidentiality_personnel){f.push({level:"bad",msg:"(b) Missing confidentiality undertakings by personnel."});r.push("Add: 'Processor ensures that persons authorized to process personal data are bound by confidentiality or are under an appropriate statutory obligation.'");}
@@ -325,7 +330,7 @@ function assess(){
 
   const bad=f.filter(x=>x.level==="bad").length;
   const warn=f.filter(x=>x.level==="warn").length;
-  const band=bad>=3?"High":(bad>0?"Medium-High":(warn>=3?"Medium":(warn>0?"Low-Medium":"Low")));
+  const band=scope.level==="candidate"?"Scope review pending (Art. 28 conditional)":bad>=3?"High":(bad>0?"Medium-High":(warn>=3?"Medium":(warn>0?"Low-Medium":"Low")));
   $("resultCard").style.display="block";
   $("resultSummary").innerHTML=`<div class="kv">
     <div>Compliance band</div><div><span class="pill ${bad>0?'bad':(warn>0?'warn':'ok')}">${band}</span></div>
@@ -333,7 +338,7 @@ function assess(){
     <div>Warnings</div><div>${warn}</div></div>`;
   $("findings").innerHTML=f.length?f.map(x=>`<li class="${x.level}">${esc(x.msg)}</li>`).join(""):"<li class='ok'>No gaps detected against Art. 28(3).</li>";
   $("redlines").innerHTML=r.length?r.map(x=>`<li>${esc(x)}</li>`).join(""):"<li>None.</li>";
-  STATE._assessment={band,bad,warn,findings:f,redlines:r,at:new Date().toISOString()};
+  STATE._assessment={band,bad,warn,identifiability:scope,findings:f,redlines:r,at:new Date().toISOString()};
 }
 /* === END PART 2 === */
 function registry(){
@@ -354,7 +359,7 @@ function loadLocal(){
   if(!id) return;
   const reg=registry();
   if(!reg[id]){alert("Not found.");return;}
-  Object.assign(STATE,reg[id]);
+  Object.assign(STATE,reg[id]); STATE.scope=LegalAIPayScope.normalise(STATE.scope);
   go(1);
 }
 function buildReportHTML(){
@@ -372,7 +377,7 @@ function buildReportHTML(){
   <h2>Processing</h2><table>
     ${row("Purpose",STATE.processing.purpose)}${row("Duration (months)",STATE.processing.duration_months)}
     ${row("Volume",STATE.processing.volume)}${row("Special categories",STATE.processing.special_categories?"Yes":"No")}
-    ${row("Categories of data",STATE.processing.categories_data)}${row("Categories of subjects",STATE.processing.categories_subjects)}
+    ${row("Identifiability scope",LegalAIPayScope.labels[STATE.scope.status])}${row("Operation / actors",STATE.scope.operation)}${row("Reasonable means",STATE.scope.means)}${row("Retention / reassessment",STATE.scope.retention)}${row("Downstream actors reviewed",STATE.scope.allParties?"Yes":"No")}${row("No identifiable original processing",STATE.scope.noUpstream?"Yes":"No")}${row("Scope assessment",a.identifiability?.message||"Not assessed")}${row("Scope legal sources",LegalAIPayScope.source)}${row("Categories of data",STATE.processing.categories_data)}${row("Categories of subjects",STATE.processing.categories_subjects)}
   </table>
   <h2>Art. 28(3) checklist</h2><table>
     ${check("(a) Documented instructions",STATE.art28.documented_instructions)}
@@ -430,7 +435,7 @@ function exportHTML(){
 }
 function exportJSON(){
   assess();
-  const payload={meta:STATE.meta,parties:STATE.parties,processing:STATE.processing,art28:STATE.art28,subs:STATE.subs,transfers:STATE.transfers,toms:STATE.toms,notes:STATE.notes,assessment:STATE._assessment};
+  const payload={meta:STATE.meta,parties:STATE.parties,scope:STATE.scope,processing:STATE.processing,art28:STATE.art28,subs:STATE.subs,transfers:STATE.transfers,toms:STATE.toms,notes:STATE.notes,assessment:STATE._assessment};
   download(`dpa_${(STATE.meta.ref_no||"report").replace(/\W+/g,"_")}.json`,JSON.stringify(payload,null,2),"application/json");
 }
 (function boot(){
@@ -449,7 +454,7 @@ function exportJSON(){
   const id=params.get("id");
   if(id){
     const reg=registry();
-    if(reg[id]){Object.assign(STATE,reg[id]);}
+    if(reg[id]){Object.assign(STATE,reg[id]); STATE.scope=LegalAIPayScope.normalise(STATE.scope);}
   }
   if(params.get("new")==="1"){STATE.meta.id=null;STATE.meta.saved_at=null;}
   renderSteps();

@@ -1,0 +1,29 @@
+name: gdpr-identifiability-regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'identifiability-scope.js'
+      - 'dpia.html'
+      - 'dpa.html'
+      - 'transfer.html'
+      - 'contract.html'
+      - 'breach.html'
+      - 'tests/identifiability*.test.cjs'
+      - '.github/workflows/identifiability-regression.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/identifiability.test.cjs
+      - run: |
+          npm install --no-save --ignore-scripts playwright@1.62.1
+          npx playwright install --with-deps chromium
+      - run: node tests/identifiability-browser.test.cjs
