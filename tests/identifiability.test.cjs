@@ -22,7 +22,9 @@ const snapshot={"meta":{"id":null,"ref_no":"","owner":"","dpo":"","status":"Draf
  assert.equal(local.canonical({b:2,a:1}),local.canonical({a:1,b:2}));
  await assert.rejects(local.submit(x,snapshot,'Author'),/Only a returned package/);
  await assert.rejects(local.review(x,{reviewer:'Reviewer',decision:'approved_with_conditions',opinion:'Advice',actions:''}),/required/);
+ await assert.rejects(local.review(x,{reviewer:'  aUtHoR  ',decision:'approved',opinion:'Self approval',actions:''}),/reviewer must be different/);
  const y=await local.review(x,{reviewer:'Reviewer',decision:'returned',opinion:'Advice',actions:'Revise'});
+ let same=local.clone(y);same.revisions[0].review.reviewer='  AUTHOR  ';await assert.rejects(local.validate(same),/reviewer must be different/);
  let bad=local.clone(y);bad.revisions[0].review.opinion='Tampered';
  await assert.rejects(local.validate(bad),/Review hash mismatch/);
  bad=local.clone(y);bad.status='approved';await assert.rejects(local.validate(bad),/status does not match/);
