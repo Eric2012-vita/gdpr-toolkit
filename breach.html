@@ -136,9 +136,9 @@
             <option value="3">3 · Sensitive (Art. 9, children, credentials)</option>
             <option value="4">4 · Highly sensitive (genetic, medical, judicial)</option>
           </select>
-          <label>Ease of Identification (EI)</label>
+          <label>Ease of Identification (EI)</label><p class="small">GDPR Art. 4 and Recital 26; CJEU C-413/23 P (4 Sep 2025), §§75–87 and 100–112: assess reasonable identification means by relevant actors and realistically likely downstream recipients. Pseudonymisation alone is not anonymity. Original or mixed identifiable processing and collection-time transparency duties require separate assessment. Digital Omnibus is a proposal, not current law; EDPB Guidelines 02/2026 v1 is consultation guidance. Low re-identification likelihood is a severity input, not automatic proof the incident falls outside GDPR. Record the facts before deciding.</p>
           <select name="ei">
-            <option value="0.25">0.25 · Negligible (pseudonymised, strong protection)</option>
+            <option value="0.25">0.25 · Negligible after documented identifiability assessment</option>
             <option value="0.5">0.5 · Limited (requires effort)</option>
             <option value="0.75">0.75 · Significant (some identifiers)</option>
             <option value="1">1 · Maximum (direct identifiers in clear)</option>
@@ -467,7 +467,7 @@ function exportHTML(){
 <head><meta charset="utf-8"><title>Breach Report ${esc(d.ref_no||"")}</title>
 <style>body{font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;margin:32px;color:#111}pre{white-space:pre-wrap;background:#f8fafc;border:1px solid #e5e7eb;padding:12px;border-radius:8px}</style></head>
 <body>
-<h1>Personal Data Breach Report</h1>
+<h1>Personal Data Breach Report</h1><p><small>GDPR Art. 4 and Recital 26; CJEU C-413/23 P (4 Sep 2025), §§75–87 and 100–112: assess reasonable identification means by relevant actors and realistically likely downstream recipients. Pseudonymisation alone is not anonymity. Original or mixed identifiable processing and collection-time transparency duties require separate assessment. Digital Omnibus is a proposal, not current law; EDPB Guidelines 02/2026 v1 is consultation guidance. The EI score does not itself establish an exemption from Art. 33/34.</small></p>
 <p><b>Reference:</b> ${esc(d.ref_no||"")}<br><b>Severity:</b> ${esc(sev.label)} (${sev.score})<br><b>Status:</b> ${esc(d.status||"")}</p>
 <h2>Facts</h2><pre>${esc(d.description||"")}</pre>
 <h2>Root Cause</h2><pre>${esc(d.root_cause||"")}</pre>
